@@ -659,7 +659,6 @@
     var topMin = Math.max(step, Math.ceil(maxMin / step) * step);
 
     var horas = dd[keys[S.sentido]] || [];
-    var meta = S.viagens.meta || {};
     root.innerHTML =
       '<h2>Quanto tempo leva</h2>' +
       '<div class="seg" role="group" aria-label="Tipo de dia">' + tipos.map(function (t) {
@@ -669,9 +668,7 @@
         return '<button type="button" class="dir-' + i + '" data-sent="' + i + '" aria-pressed="' + (i === S.sentido) + '"><i class="dot"></i><span>' + esc(t.destino || ('Sentido ' + (i + 1))) + '</span></button>';
       }).join('') + '</div>' +
       chartSvg(horas, S.sentido, topMin, step) +
-      '<p class="readout" id="readout" aria-live="polite">' + readoutHtml(horas, S.hora) + '</p>' +
-      '<p class="fine">Cada barra mostra o intervalo em que ficam metade das viagens que partiram naquela hora, do primeiro ao terceiro quartil.' +
-      (meta.inicio ? ' Histórico de ' + fmtDate(meta.inicio) + ' a ' + fmtDate(meta.fim) + ', com ' + Number(meta.viagens).toLocaleString('pt-BR') + ' viagens.' : '') + '</p>';
+      '<p class="readout" id="readout" aria-live="polite">' + readoutHtml(horas, S.hora) + '</p>';
   }
 
   function selectHour(h) {
@@ -971,6 +968,37 @@
     });
   }
 
+  // O app trabalha com tempos em minutos. Se o viagens.json trouxer segundos (valores cerca de
+  // 60 vezes maiores), converte uma única vez ao carregar. Sem isso, 75 min aparece como "75 h".
+  // Se o arquivo tiver meta.unidade ("s" ou "min"), ela decide; senão, a mediana dos limites
+  // superiores decide (em minutos fica perto de 60 a 120; em segundos, acima de 3.000).
+  function normalizeViagens(v) {
+    if (!v || !v.linhas) return v;
+    var q3 = [];
+    Object.keys(v.linhas).forEach(function (l) {
+      var tipos = v.linhas[l];
+      Object.keys(tipos).forEach(function (t) {
+        ['I', 'V'].forEach(function (k) {
+          (tipos[t][k] || []).forEach(function (b) { if (b && b[1] > 0) q3.push(b[1]); });
+        });
+      });
+    });
+    if (!q3.length) return v;
+    q3.sort(function (a, b) { return a - b; });
+    var unidade = v.meta && v.meta.unidade;
+    var emSegundos = unidade ? unidade === 's' : q3[q3.length >> 1] > 360;
+    if (!emSegundos) return v;
+    Object.keys(v.linhas).forEach(function (l) {
+      var tipos = v.linhas[l];
+      Object.keys(tipos).forEach(function (t) {
+        ['I', 'V'].forEach(function (k) {
+          (tipos[t][k] || []).forEach(function (b) { if (b) { b[0] = b[0] / 60; b[1] = b[1] / 60; } });
+        });
+      });
+    });
+    return v;
+  }
+
   function fatal(title, text) {
     els.panelEmpty.innerHTML = noticeHtml(title, text, true);
     scheduleFit();
@@ -992,7 +1020,7 @@
     Promise.all([loadJson('itinerarios.json'), loadJson('viagens.json').catch(function () { return null; })])
       .then(function (res) {
         S.itins = res[0];
-        S.viagens = res[1];
+        S.viagens = normalizeViagens(res[1]);
         S.keys = Object.keys(S.itins).sort(function (a, b) { return a.localeCompare(b, 'pt-BR', { numeric: true }); });
         S.keys.forEach(function (k) { S.keyIndex[squash(k)] = k; });
         var h = decodeURIComponent(location.hash.slice(1));
