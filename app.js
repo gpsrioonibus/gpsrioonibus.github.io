@@ -837,15 +837,25 @@
   /* ----------------------------------------------------------------------- busca */
   var sug = { list: [], idx: -1 };
 
+  /* texto sem acento, maiúsculo, só letras e números: "Praça Tiradentes" -> "PRACA TIRADENTES" */
+  function norm(s) {
+    return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  }
+
   function matchKeys(q) {
     var Q = squash(q);
     if (!Q) return S.keys.slice(0, 400);
-    var starts = [], inc = [];
+    var starts = [], inc = [], nomes = [];
+    var texto = norm(q);
+    var palavras = texto.split(' ').filter(Boolean);
     S.keys.forEach(function (k) {
       var K = squash(k);
-      if (K.indexOf(Q) === 0) starts.push(k); else if (K.indexOf(Q) > 0) inc.push(k);
+      if (K.indexOf(Q) === 0) starts.push(k);
+      else if (K.indexOf(Q) > 0) inc.push(k);
+      else if (texto.length >= 2 && palavras.every(function (p) { return S.nomes[k].indexOf(p) >= 0; })) nomes.push(k);
     });
-    return starts.concat(inc).slice(0, 80);
+    return starts.concat(inc, nomes).slice(0, 80);
   }
   function destinosDe(k) {
     return (S.itins[k].trechos || []).map(function (t) { return t.destino; }).filter(Boolean).join(' / ');
@@ -858,7 +868,7 @@
       ? sug.list.map(function (k, i) {
           return '<li role="option" id="opt-' + i + '" data-l="' + esc(k) + '"><b>' + esc(k) + '</b><span>' + esc(destinosDe(k)) + '</span></li>';
         }).join('')
-      : '<li class="none">Nenhuma linha com esse número.</li>';
+      : '<li class="none">Nenhuma linha com esse número ou nome.</li>';
     els.suggest.hidden = false;
     els.q.setAttribute('aria-expanded', 'true');
   }
@@ -892,7 +902,7 @@
       var pick = sug.idx >= 0 ? sug.list[sug.idx] : (S.keyIndex[squash(typed)] || (sug.list.length === 1 ? sug.list[0] : null));
       if (!typed && !pick) return;
       if (pick) { hideSuggest(); els.q.blur(); selectLinha(pick); }
-      else toast('Não encontramos a linha ' + typed + '. Confira o número e tente de novo.');
+      else toast('Não encontramos "' + typed + '". Confira o número ou o nome e tente de novo.');
     });
     // pointerdown (e não click) para o campo não perder o foco antes da escolha
     els.suggest.addEventListener('pointerdown', function (e) {
@@ -1023,6 +1033,8 @@
         S.viagens = normalizeViagens(res[1]);
         S.keys = Object.keys(S.itins).sort(function (a, b) { return a.localeCompare(b, 'pt-BR', { numeric: true }); });
         S.keys.forEach(function (k) { S.keyIndex[squash(k)] = k; });
+        S.nomes = {};
+        S.keys.forEach(function (k) { S.nomes[k] = norm(destinosDe(k)); });
         var h = decodeURIComponent(location.hash.slice(1));
         if (h) selectLinha(h);
       })

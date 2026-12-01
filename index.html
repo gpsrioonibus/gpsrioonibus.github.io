@@ -17,14 +17,6 @@
       document.documentElement.setAttribute('data-theme', t);
     })();
   </script>
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="manifest" href="manifest.webmanifest">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="GPS Rio Ônibus">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -37,7 +29,7 @@
     <div class="search-wrap">
       <form class="search" id="search-form" role="search" autocomplete="off">
         <svg class="ico" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input id="q" type="search" placeholder="Número da linha" aria-label="Buscar linha de ônibus"
+        <input id="q" type="search" placeholder="Número ou nome da linha" aria-label="Buscar linha de ônibus"
                role="combobox" aria-expanded="false" aria-controls="suggest" aria-autocomplete="list"
                autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search">
       </form>
@@ -75,7 +67,5 @@
   <script src="leaflet.js"></script>
   <script src="gtfs.js"></script>
   <script src="app.js"></script>
-  
-  <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "18e292b91949453aa595649ae81e0502"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>
