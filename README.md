@@ -80,10 +80,9 @@ O `gtfs.js` procura o número da linha dentro do `route_id`, ignorando zeros à 
 
 ## Contribuir
 
-Issues e sugestões são bem-vindas, em especial sobre linhas que não aparecem no mapa (informe o `route_id` mostrado no painel de diagnóstico).
+Relatos de problemas e sugestões são bem-vindas. No caso de linhas que não aparecem no mapa, informe o `route_id` mostrado no painel de diagnóstico.
 
-## Créditos e licença
+## Créditos
 
 - Posições e itinerários: SMTR, Prefeitura da Cidade do Rio de Janeiro.
 - Mapa: © OpenStreetMap contributors.
-- Licença do código: *(escolha uma, por exemplo MIT, e inclua o arquivo `LICENSE`)*.
