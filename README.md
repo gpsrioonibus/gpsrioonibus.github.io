@@ -2,6 +2,8 @@
 
 Mapa em tempo real dos ônibus e BRT do Rio de Janeiro, com o tempo que cada viagem costuma levar em cada horário. O site é estático (`index.html`, `app.js`, `gtfs.js`): roda direto no navegador e é publicado no GitHub Pages.
 
+O serviço é acessado [pelo endereço](https://gpsrioonibus.github.io/).
+
 ---
 
 ## O que o site faz
@@ -39,42 +41,6 @@ Cloudflare Worker (proxy CORS) ──► navegador ──► mapa
   - Ônibus: `https://dados.mobilidade.rio/gtfs/realtime/onibus/vehicle-positions`
   - BRT: `https://dados.mobilidade.rio/gtfs/realtime/brt/vehicle-positions`
 - **Itinerários:** geojson de serviços (`itinerarios.geojson`), com `servico`, `direcao`, `destino` e `extensao` por trecho.
-
-## Executar localmente
-
-O navegador bloqueia a leitura dos `.json` quando o `index.html` é aberto direto do disco. Use um servidor local:
-
-```bash
-python -m http.server 8000
-# abra http://localhost:8000
-```
-
-Em `localhost`, o app usa o endereço de feed configurado para desenvolvimento (veja a constante no início do `app.js`).
-
-## Publicar (GitHub Pages)
-
-1. Envie os arquivos do site para o repositório.
-2. Em **Settings → Pages**, escolha a branch e a pasta de publicação.
-3. Publique junto `itinerarios.json`, `viagens.json` e `protobuf.min.js`; sem eles o site mostra uma mensagem de erro.
-
-## CORS
-
-O feed da Prefeitura não permite leitura direta por sites de outros domínios. Por isso, o site consulta um **Worker da Cloudflare** que repassa a requisição e acrescenta o cabeçalho de CORS.
-
-- O endereço do Worker é configurado no início do `app.js`. Para usar o seu, troque esse endereço.
-- No Worker, a constante de origem permitida deve ser o endereço do seu site **sem barra no final** (`https://usuario.github.io`, e não `https://usuario.github.io/`). Uma barra a mais faz o navegador rejeitar a resposta.
-- Se o mapa mostrar "não conseguiu falar com o serviço da Prefeitura" com a internet funcionando, verifique primeiro esse ponto.
-
-## O `route_id` do feed
-
-O `route_id` do feed nem sempre é igual ao número da linha. Exemplos:
-
-| Feed | `route_id` | Linha |
-|---|---|---|
-| Ônibus | `O0371AAA0A` | 371 (letra `O` + 4 dígitos + sufixo) |
-| BRT | `20000101130` | serviço 10 (`2000` + serviço + `1110` ou `1130`) |
-
-O `gtfs.js` procura o número da linha dentro do `route_id`, ignorando zeros à esquerda. Se a Prefeitura mudar o padrão, o ajuste é a função de correspondência no `gtfs.js` (o painel de diagnóstico do app mostra exemplos de `route_id` recebidos). Algumas linhas aparecem no feed e não têm itinerário no geojson; elas não podem ser mostradas até que o trajeto exista.
 
 ---
 
