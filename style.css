@@ -386,3 +386,36 @@ details.diag code { font-family: ui-monospace, Menlo, Consolas, monospace; font-
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .progress { display: none; }
 }
+
+
+/* ------------------------------------------------------- aba Chegada (eta.js) */
+.tab { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+.eta-point { margin: 0 0 10px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.eta-point-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 6px; font-weight: 650; }
+.eta-point-h b { font-variant-numeric: tabular-nums; }
+.eta-point p { margin: 0 0 8px; }
+.eta-actions { display: flex; gap: 8px; margin-top: 6px; }
+.eta-btn {
+  min-height: 38px; padding: 6px 12px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--ink); font: inherit; font-weight: 650; cursor: pointer;
+}
+.eta-btn.primary, .eta-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.eta-range { width: 100%; min-height: 32px; accent-color: var(--ink); }
+.eta-card { margin: 0 0 14px; }
+.eta-big { font-size: 34px; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; margin: 0 0 4px; }
+.eta-h3 { margin: 4px 0 6px; font-size: 14px; color: var(--muted); font-weight: 650; }
+.eta-faixas { margin: 0 0 12px; padding: 0; list-style: none; display: grid; gap: 6px; }
+.eta-faixas li { display: grid; grid-template-columns: 82px 1fr 64px; gap: 8px; align-items: center; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.eta-faixas li span:last-child { text-align: right; }
+.eta-faixas .bar { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
+.eta-faixas .bar i { display: block; height: 100%; background: var(--muted); border-radius: 5px; }
+.eta-faixas li.now { font-weight: 700; }
+.eta-faixas li.now .bar i { background: var(--ink); }
+.eta-nota { margin-top: 12px; }
+.eta-pin span {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--ink); color: var(--bg); border: 3px solid var(--bg);
+  box-shadow: 0 0 0 1.5px var(--ink), 0 2px 6px rgba(0,0,0,.35); font-weight: 750; font-size: 14px; cursor: grab;
+}
+#map.eta-armed, #map.eta-armed .leaflet-interactive { cursor: crosshair; }
+#map.eta-armed .bus { pointer-events: none !important; }   /* ao marcar, o toque não abre o balão do ônibus */

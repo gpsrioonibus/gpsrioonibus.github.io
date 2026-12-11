@@ -31,8 +31,8 @@
     q: $('q'), form: $('search-form'), suggest: $('suggest'), theme: $('theme'),
     sheet: $('sheet'), drag: $('drag'), grip: $('grip'), sign: $('sign'), routes: $('routes'),
     status: $('status'), progress: $('progress'),
-    tabs: $('tabs'), tabNow: $('tab-now'), tabTrip: $('tab-trip'),
-    body: $('body'), panelEmpty: $('panel-empty'), panelNow: $('panel-now'), panelTrip: $('panel-trip'),
+    tabs: $('tabs'), tabNow: $('tab-now'), tabTrip: $('tab-trip'), tabEta: $('tab-eta'),
+    body: $('body'), panelEmpty: $('panel-empty'), panelNow: $('panel-now'), panelTrip: $('panel-trip'), panelEta: $('panel-eta'),
     toast: $('toast')
   };
   var desktopMQ = matchMedia('(min-width: 900px)');
@@ -264,7 +264,7 @@
       : (v.speedKmh == null ? 'Velocidade não informada' : Math.round(v.speedKmh) + ' km/h');
     var l4 = st !== 'stale' && age != null ? 'Posição de ' + fmtAge(age) + ' atrás' : '';
     return '<div class="pop"><b>' + esc(v.id) + '</b><span>' + l2 + '</span><span>' + l3 + '</span>' +
-      (l4 ? '<span>' + l4 + '</span>' : '') + '</div>';
+      (l4 ? '<span>' + l4 + '</span>' : '') + (v._etaTxt ? '<span><b>' + esc(v._etaTxt) + '</b></span>' : '') + '</div>';
   }
 
   function makeMarker(v) {
@@ -681,15 +681,21 @@
 
   /* -------------------------------------------------------------------- abas */
   function setTab(name, quiet) {
+    if (name === 'eta' && !etaDisponivel()) name = 'now';
     S.tab = name;
-    var now = name === 'now';
+    var now = name === 'now', trip = name === 'trip', eta = name === 'eta';
     els.tabNow.setAttribute('aria-selected', now);
-    els.tabTrip.setAttribute('aria-selected', !now);
+    els.tabTrip.setAttribute('aria-selected', trip);
+    if (els.tabEta) els.tabEta.setAttribute('aria-selected', eta);
     els.panelNow.hidden = !(S.linha && now);
-    els.panelTrip.hidden = !(S.linha && !now);
+    els.panelTrip.hidden = !(S.linha && trip);
+    if (els.panelEta) els.panelEta.hidden = !(S.linha && eta);
     els.panelEmpty.hidden = !!S.linha;
     els.tabs.hidden = !S.linha;
-    if (!quiet && S.linha && !desktopMQ.matches) setSnap(now ? 'half' : 'full', true);
+    if (!eta) etaArm(null);
+    if (eta) renderEta();
+    etaSyncPins();
+    if (!quiet && S.linha && !desktopMQ.matches) setSnap(trip ? 'full' : 'half', true);
     els.body.scrollTop = 0;
     scheduleFit();
   }
@@ -724,6 +730,7 @@
     if (!S.feed || !S.linha) return;
     S.vehicles = matchLine();
     assignDirections(S.vehicles);
+    etaAtualizar();
     syncMarkers();
     renderChips();
     renderStatus();
@@ -807,6 +814,342 @@
       });
   }
 
+  /* ------------------------------------------------- estimativa de tempo (eta.js) */
+  // Usa eta/indice.json e eta/<linha>.json (gerados por exportar_eta.py) e o módulo eta.js.
+  // Sem eles, ou se a linha não tiver estimativa, a aba "Chegada" não aparece e o resto do app
+  // funciona como antes. Todas as distâncias são em metros ao longo do trajeto do sentido.
+  var E = {
+    ind: null, doc: null, ok: false, keys: {}, geo: {}, sentido: 0, modo: 'chegada',
+    alvo: { chegada: null, a: null, b: null }, armed: null, pins: {}
+  };
+  var ETA_MAX_D = 100;     // m: mais longe que isso do traçado, o ponto não é projetado
+  var ETA_PASSOU = 30;     // m: o ônibus que passou do ponto por mais que isso sai da lista
+  var ETA_PIN = { chegada: 'P', a: 'A', b: 'B' };
+
+  function etaDisponivel() { return !!(window.ETA && E.ok && E.doc && E.ind); }
+
+  function etaReset() {
+    E.doc = null; E.ok = false; E.keys = {}; E.geo = {}; E.sentido = 0; E.armed = null;
+    E.alvo = { chegada: null, a: null, b: null };
+    etaArm(null);
+    etaSyncPins();
+    if (els.tabEta) els.tabEta.hidden = true;
+    if (els.panelEta) els.panelEta.innerHTML = '';
+  }
+
+  function etaLoad(key) {
+    etaReset();
+    if (!window.ETA || !els.tabEta) return;
+    Promise.all([ETA.indice(), ETA.linha(key)]).then(function (res) {
+      if (S.linha !== key) return;                       // a pessoa já trocou de linha
+      E.ind = res[0]; E.doc = res[1];
+      S.trechos.slice(0, 2).forEach(function (t, i) {
+        var s = E.doc.sentidos[String(t.direcao)];
+        // só usa o sentido se o traçado do site tem o mesmo comprimento do traçado do exportar_eta.py
+        if (s && etaGeo(i) && Math.abs(s.extensao_m - (t.extensao_m || s.extensao_m)) <= 0.03 * s.extensao_m) E.keys[i] = String(t.direcao);
+      });
+      E.ok = Object.keys(E.keys).length > 0;
+      if (!E.ok) return;
+      E.sentido = E.keys[0] != null ? 0 : parseInt(Object.keys(E.keys)[0], 10);
+      els.tabEta.hidden = false;
+      renderEta();
+    }).catch(function () { /* sem estimativa para esta linha, ou arquivos não publicados */ });
+  }
+
+  /* --- geometria: projeção do ponto no trajeto, na mesma medida (m) do exportar_eta.py --- */
+  function etaGeo(i) {
+    var t = S.trechos[i];
+    if (!t) return null;
+    var c = E.geo[i];
+    if (c && c.t === t) return c;
+    var P = [], k;
+    (t.linhas || []).forEach(function (l) { l.forEach(function (p) { P.push(p); }); });
+    if (P.length < 2) return null;
+    var lat0 = 0;
+    for (k = 0; k < P.length; k++) lat0 += P[k][1];
+    lat0 /= P.length;
+    var kx = Math.cos(lat0 * Math.PI / 180) * 111320, ky = 110540, X = [], Y = [], cum = [0];
+    for (k = 0; k < P.length; k++) {
+      X.push(P[k][0] * kx); Y.push(P[k][1] * ky);
+      if (k) cum.push(cum[k - 1] + Math.hypot(X[k] - X[k - 1], Y[k] - Y[k - 1]));
+    }
+    var total = cum[P.length - 1];
+    // o traçado do site é simplificado (0,2 a 0,5% mais curto): ajusta ao comprimento oficial
+    var f = t.extensao_m && total > 0 && Math.abs(t.extensao_m / total - 1) < 0.1 ? t.extensao_m / total : 1;
+    var circ = total > 2000 && Math.hypot(X[0] - X[P.length - 1], Y[0] - Y[P.length - 1]) < 200;
+    return (E.geo[i] = { t: t, X: X, Y: Y, cum: cum, kx: kx, ky: ky, f: f, len: total * f, circ: circ });
+  }
+
+  // { s: metros desde o início, d: distância ao traçado (m), x: lon, y: lat do ponto no traçado }
+  function etaProject(lat, lon, bearing, moving, g) {
+    var x = lon * g.kx, y = lat * g.ky, best = null, aligned = null;
+    for (var k = 0; k + 1 < g.X.length; k++) {
+      var dx = g.X[k + 1] - g.X[k], dy = g.Y[k + 1] - g.Y[k], l2 = dx * dx + dy * dy;
+      if (l2 === 0) continue;
+      var t = clamp(((x - g.X[k]) * dx + (y - g.Y[k]) * dy) / l2, 0, 1);
+      var px = g.X[k] + t * dx, py = g.Y[k] + t * dy, d = Math.hypot(px - x, py - y);
+      var c = { d: d, s: (g.cum[k] + t * Math.sqrt(l2)) * g.f, x: px / g.kx, y: py / g.ky };
+      if (!best || d < best.d) best = c;
+      if (moving && bearing != null) {                 // em trechos que se sobrepõem, prefere o rumo certo
+        var brg = (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360;
+        if (angDiff(brg, bearing) <= 90 && (!aligned || d < aligned.d)) aligned = c;
+      }
+    }
+    return aligned && best && aligned.d <= Math.max(best.d + 25, 50) ? aligned : best;
+  }
+
+  function etaPointAt(s, g) {
+    var q = clamp(s, 0, g.len) / g.f, lo = 0, hi = g.cum.length - 1;
+    while (hi - lo > 1) { var m = (lo + hi) >> 1; if (g.cum[m] <= q) lo = m; else hi = m; }
+    var seg = g.cum[hi] - g.cum[lo], u = seg > 0 ? (q - g.cum[lo]) / seg : 0;
+    return { lat: (g.Y[lo] + u * (g.Y[hi] - g.Y[lo])) / g.ky, lon: (g.X[lo] + u * (g.X[hi] - g.X[lo])) / g.kx };
+  }
+
+  /* --- cálculo --- */
+  function etaCtx() { return ETA.contexto(new Date(), E.ind.feriados || []); }
+  function etaCond(ctx) {
+    return (E.ind.tipos_dia[ctx.tipo] || ctx.tipo) + ', ' + String(E.ind.faixas[ctx.faixa]).replace('-', ' às ');
+  }
+  function etaMin(sec) {
+    if (sec == null) return '';
+    if (sec < 60) return 'menos de 1 min';
+    var m = Math.round(sec / 60);
+    return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + pad2(m % 60) + ' min';
+  }
+  function etaFaixaTxt(r) {                              // "entre 9 e 16 min"
+    if (!r.p10_s || !r.p90_s) return '';
+    var a = Math.max(1, Math.round(r.p10_s / 60)), b = Math.max(a, Math.round(r.p90_s / 60));
+    if (b < 60) return 'entre ' + a + ' e ' + b + ' min';
+    return 'entre ' + etaMin(r.p10_s) + ' e ' + etaMin(r.p90_s);
+  }
+
+  // tempo do ônibus v (no sentido i) até a posição sB; null se longe do trajeto; {passou:true} se já passou
+  function etaPara(v, i, sB) {
+    var g = etaGeo(i), doc = E.doc, key = E.keys[i];
+    var p = etaProject(v.lat, v.lon, v.bearing, (v.speedKmh || 0) >= GEO.minSpeed, g);
+    if (!p || p.d > ETA_MAX_D) return null;
+    var ctx = etaCtx(), r;
+    if (p.s < sB - ETA_PASSOU) {
+      r = ETA.tempoEntre(doc, key, p.s, sB, ctx);
+      r.falta_m = sB - p.s;
+      return r;
+    }
+    if (!g.circ) return { passou: true };
+    var ext = doc.sentidos[key].extensao_m;              // circular: segue até o terminal e dá a volta
+    var a = ext - p.s > 1 ? ETA.tempoEntre(doc, key, p.s, ext, ctx) : { eta_s: 0, trechos_sem_dado: 0, n_min: 1e9 };
+    var b = sB > 1 ? ETA.tempoEntre(doc, key, 0, sB, ctx) : { eta_s: 0, trechos_sem_dado: 0, n_min: 1e9 };
+    var eta = a.eta_s + b.eta_s, falta = (ext - p.s) + sB, inc = ETA.intervalo(doc, eta, falta);
+    return { eta_s: eta, p10_s: inc.p10_s, p90_s: inc.p90_s, falta_m: falta, volta: true,
+             trechos_sem_dado: a.trechos_sem_dado + b.trechos_sem_dado, n_min: Math.min(a.n_min, b.n_min) };
+  }
+
+  function etaLista() {
+    var al = E.alvo.chegada, out = { itens: [], passaram: 0, semSinal: 0, fora: 0 };
+    S.vehicles.forEach(function (v) { v._etaTxt = null; });
+    if (!al || !etaDisponivel() || S.tab !== 'eta' || E.modo !== 'chegada') return out;
+    S.vehicles.forEach(function (v) {
+      if (v.dir !== E.sentido) return;
+      if (vehStatus(v) === 'stale') { out.semSinal++; return; }
+      var r = etaPara(v, E.sentido, al.s);
+      if (!r) { out.fora++; return; }
+      if (r.passou) { out.passaram++; return; }
+      var f = etaFaixaTxt(r);
+      v._etaTxt = 'Chega ao seu ponto em ' + etaMin(r.eta_s) + (f ? ' (' + f + ')' : '');
+      out.itens.push({ v: v, r: r });
+    });
+    out.itens.sort(function (a, b) { return a.r.eta_s - b.r.eta_s; });
+    return out;
+  }
+
+  /* --- interface --- */
+  function etaKm(m) { return (m / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }); }
+
+  function etaPontoHtml(chave, rotulo) {
+    var p = E.alvo[chave], armed = E.armed === chave, ext = E.doc.sentidos[E.keys[E.sentido]].extensao_m;
+    var head = '<div class="eta-point-h"><span>' + rotulo + '</span>' + (p ? '<b>km ' + etaKm(p.s) + '</b>' : '') + '</div>';
+    if (!p) {
+      return '<div class="eta-point">' + head + '<p class="fine">Toque no mapa, sobre o trajeto.</p>' +
+        '<button type="button" class="eta-btn primary" data-marcar="' + chave + '" aria-pressed="' + armed + '">' +
+        (armed ? 'Toque no trajeto, no mapa…' : 'Marcar no mapa') + '</button></div>';
+    }
+    return '<div class="eta-point">' + head +
+      '<input class="eta-range" type="range" min="0" max="' + Math.round(ext) + '" step="50" value="' + Math.round(p.s) +
+      '" data-ponto="' + chave + '" aria-label="' + esc(rotulo) + ': posição no trajeto, em metros">' +
+      '<div class="eta-actions"><button type="button" class="eta-btn" data-marcar="' + chave + '" aria-pressed="' + armed + '">' +
+      (armed ? 'Toque no mapa…' : 'Mudar no mapa') + '</button>' +
+      '<button type="button" class="eta-btn" data-limpar="' + chave + '">Remover</button></div></div>';
+  }
+
+  function etaAvisoDados(n_min, semDado) {
+    if (semDado > 0) return '<p class="fine">Parte desse trecho quase não tem histórico neste horário; a estimativa é menos segura.</p>';
+    if (n_min < 30) return '<p class="fine">Poucas observações neste horário; a estimativa é menos segura.</p>';
+    return '';
+  }
+
+  function etaResultadoHtml() {
+    var ctx = etaCtx(), key = E.keys[E.sentido];
+    if (E.modo === 'chegada') {
+      if (!E.alvo.chegada) return '<p class="fine">Marque o ponto onde você vai esperar o ônibus e veja quanto falta para cada carro chegar.</p>';
+      var l = etaLista(), html = '';
+      if (l.itens.length) {
+        html += '<ul class="veh-list">' + l.itens.map(function (it) {
+          var f = etaFaixaTxt(it.r).replace('entre ', '').replace(' e ', ' a ');
+          return '<li><button class="veh" type="button" data-id="' + esc(it.v.id || it.v.tripId) + '">' +
+            busSvg(vehStatus(it.v), it.v.bearing, 'glyph is-' + vehStatus(it.v) + ' dir-' + dirIdx(it.v)) +
+            '<span class="veh-main"><b>' + esc(it.v.id) + '</b><span>a ' + etaKm(it.r.falta_m) + ' km do ponto' + (it.r.volta ? ' (dá a volta)' : '') + '</span></span>' +
+            '<span class="veh-meta">' + etaMin(it.r.eta_s) + (f ? '<small>' + f + '</small>' : '') + '</span></button></li>';
+        }).join('') + '</ul>';
+        var pior = l.itens.reduce(function (a, it) { return { n: Math.min(a.n, it.r.n_min), s: a.s + it.r.trechos_sem_dado }; }, { n: 1e9, s: 0 });
+        html += etaAvisoDados(pior.n, pior.s);
+      } else if (S.feed && !S.vehicles.length) {
+        html += '<p class="fine">Nenhum carro da linha no feed agora.</p>';
+      } else if (S.feed) {
+        html += '<p class="fine">Nenhum ônibus a caminho desse ponto agora.</p>';
+      } else {
+        html += '<p class="fine">Carregando posições…</p>';
+      }
+      var notas = [];
+      if (l.passaram) notas.push(l.passaram + (l.passaram === 1 ? ' ônibus já passou' : ' ônibus já passaram') + ' por esse ponto');
+      if (l.semSinal) notas.push(l.semSinal + ' sem sinal');
+      if (notas.length) html += '<p class="fine">' + notas.join('; ') + '.</p>';
+      return html;
+    }
+    var a = E.alvo.a, b = E.alvo.b;
+    if (!a || !b) return '<p class="fine">Marque a partida (A) e a chegada (B). Mostramos o tempo que o ônibus costuma levar entre os dois.</p>';
+    var lo = Math.min(a.s, b.s), hi = Math.max(a.s, b.s);
+    if (hi - lo < 100) return '<p class="fine">Os pontos estão muito próximos. Afaste um do outro.</p>';
+    var r = ETA.tempoEntre(E.doc, key, lo, hi, ctx), f = etaFaixaTxt(r);
+    var tempos = [0, 1, 2, 3, 4].map(function (k) { return ETA.tempoEntre(E.doc, key, lo, hi, { tipo: ctx.tipo, faixa: k }).eta_s; });
+    var max = Math.max.apply(null, tempos);
+    return '<div class="eta-card"><div class="eta-big">' + etaMin(r.eta_s) + '</div>' +
+      (f ? '<p>Em 8 de cada 10 viagens, leva ' + f + '.</p>' : '') +
+      '<p class="fine">' + etaKm(hi - lo) + ' km, ' + esc(etaCond(ctx)) + '.</p>' + etaAvisoDados(r.n_min, r.trechos_sem_dado) + '</div>' +
+      '<h3 class="eta-h3">Por horário (' + esc(E.ind.tipos_dia[ctx.tipo] || ctx.tipo) + ')</h3><ul class="eta-faixas">' +
+      tempos.map(function (t, k) {
+        return '<li' + (k === ctx.faixa ? ' class="now"' : '') + '><span>' + esc(String(E.ind.faixas[k]).replace('-', ' às ')) + '</span>' +
+          '<span class="bar"><i style="width:' + Math.max(4, Math.round(100 * t / max)) + '%"></i></span><span>' + etaMin(t) + '</span></li>';
+      }).join('') + '</ul>';
+  }
+
+  function etaNotaHtml() {
+    var t = E.ind.treino || {};
+    return '<p class="fine eta-nota">Estimativa pelo histórico de ' + esc(fmtDate(t.de)) + ' a ' + esc(fmtDate(t.ate)) +
+      ', sem o trânsito de agora. O intervalo mostra o que costuma acontecer, não uma garantia.</p>';
+  }
+
+  function renderEta() {
+    if (!els.panelEta) return;
+    if (!etaDisponivel()) { els.panelEta.innerHTML = ''; return; }
+    var ks = Object.keys(E.keys), out = ['<h2>Tempo no trajeto</h2>'];
+    out.push('<div class="seg" role="group" aria-label="O que calcular">' +
+      [['chegada', 'Chegada do ônibus'], ['entre', 'Tempo entre pontos']].map(function (m) {
+        return '<button type="button" data-modo="' + m[0] + '" aria-pressed="' + (E.modo === m[0]) + '"><span>' + m[1] + '</span></button>';
+      }).join('') + '</div>');
+    if (ks.length > 1) {
+      out.push('<div class="seg" role="group" aria-label="Sentido">' + ks.map(function (k) {
+        var t = S.trechos[k];
+        return '<button type="button" class="dir-' + k + '" data-sent="' + k + '" aria-pressed="' + (parseInt(k, 10) === E.sentido) + '"><i class="dot"></i><span>' + esc(t.destino || ('Sentido ' + (+k + 1))) + '</span></button>';
+      }).join('') + '</div>');
+    }
+    var pontos = E.modo === 'chegada' ? etaPontoHtml('chegada', 'Seu ponto') : etaPontoHtml('a', 'Partida (A)') + etaPontoHtml('b', 'Chegada (B)');
+    var res = '<div id="eta-resultado">' + etaResultadoHtml() + '</div>';
+    out.push(E.modo === 'chegada' ? pontos + res : res + pontos);   // no modo "entre", o número fica acima das barras que o mudam
+    out.push(etaNotaHtml());
+    els.panelEta.innerHTML = out.join('');
+    etaSyncPins();
+  }
+
+  // atualização leve (barra de posição e novo feed): só o resultado, sem refazer os controles
+  function etaAtualizar() {
+    if (!etaDisponivel()) return;
+    var box = $('eta-resultado');
+    if (S.tab === 'eta' && box) box.innerHTML = etaResultadoHtml(); else etaLista();
+    if (S.tab === 'eta') S.vehicles.forEach(function (v) { var m = markers.get(v.id || v.tripId); if (m && m.isPopupOpen()) m.getPopup().setContent(popupHtml(v)); });
+  }
+
+  /* --- mapa: marcar pontos --- */
+  function etaArm(chave) {
+    E.armed = chave;
+    map.getContainer().classList.toggle('eta-armed', !!chave);
+  }
+
+  function etaSetPoint(chave, latlng) {
+    var g = etaGeo(E.sentido), mpp = 156543 * Math.cos(latlng.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
+    var p = g && etaProject(latlng.lat, latlng.lng, null, false, g);
+    if (!p || p.d > Math.max(30 * mpp, 40)) {
+      toast('Toque mais perto do trajeto, ou use a barra de posição.');
+      etaSyncPins();
+      return;
+    }
+    E.alvo[chave] = { s: p.s, lat: p.y, lon: p.x };
+    etaArm(null);
+    renderEta();
+    if (!desktopMQ.matches) {                          // no celular, devolve o painel e leva o resultado à vista
+      if (S.snap === 'peek') setSnap('half', true);
+      setTimeout(function () {
+        var box = $('eta-resultado');
+        if (box && S.tab === 'eta') els.body.scrollTop += box.getBoundingClientRect().top - els.body.getBoundingClientRect().top - 8;
+      }, 380);
+    }
+  }
+
+  function etaSyncPins() {
+    var ver = etaDisponivel() && S.tab === 'eta', quais = E.modo === 'chegada' ? ['chegada'] : ['a', 'b'];
+    ['chegada', 'a', 'b'].forEach(function (k) {
+      var p = E.alvo[k], m = E.pins[k];
+      if (!(ver && p && quais.indexOf(k) >= 0)) { if (m) { map.removeLayer(m); delete E.pins[k]; } return; }
+      if (m) { m.setLatLng([p.lat, p.lon]); return; }
+      m = L.marker([p.lat, p.lon], {
+        draggable: true, keyboard: false, zIndexOffset: 1000, title: 'Arraste ao longo do trajeto',
+        icon: L.divIcon({ className: 'eta-pin eta-pin-' + k, html: '<span>' + ETA_PIN[k] + '</span>', iconSize: [30, 30], iconAnchor: [15, 15] })
+      });
+      m.on('dragend', function () { etaSetPoint(k, m.getLatLng()); });
+      m.addTo(map);
+      E.pins[k] = m;
+    });
+  }
+
+  function etaTrocarSentido(novo) {
+    E.sentido = novo;
+    var g = etaGeo(novo), perdeu = false;
+    ['chegada', 'a', 'b'].forEach(function (k) {       // mantém cada ponto no mesmo lugar do mapa
+      var p = E.alvo[k];
+      if (!p) return;
+      var q = etaProject(p.lat, p.lon, null, false, g);
+      if (q && q.d <= 150) E.alvo[k] = { s: q.s, lat: q.y, lon: q.x }; else { E.alvo[k] = null; perdeu = true; }
+    });
+    if (perdeu) toast('Um ponto ficou fora do trajeto deste sentido e foi removido.');
+    etaArm(null);
+    renderEta();
+  }
+
+  function initEta() {
+    if (!els.panelEta) return;
+    map.on('click', function (e) { if (E.armed) etaSetPoint(E.armed, e.latlng); });
+    els.panelEta.addEventListener('click', function (e) {
+      var b;
+      if ((b = e.target.closest('[data-modo]'))) { E.modo = b.dataset.modo; etaArm(null); renderEta(); }
+      else if ((b = e.target.closest('[data-sent]'))) etaTrocarSentido(parseInt(b.dataset.sent, 10));
+      else if ((b = e.target.closest('[data-marcar]'))) {
+        etaArm(E.armed === b.dataset.marcar ? null : b.dataset.marcar);
+        if (E.armed && !desktopMQ.matches) setSnap('peek', true);   // deixa o mapa à vista
+        renderEta();
+      }
+      else if ((b = e.target.closest('[data-limpar]'))) { E.alvo[b.dataset.limpar] = null; etaArm(null); renderEta(); }
+      else if ((b = e.target.closest('.veh'))) focusVehicle(b.dataset.id);
+    });
+    els.panelEta.addEventListener('input', function (e) {
+      var r = e.target.closest('.eta-range');
+      if (!r) return;
+      var k = r.dataset.ponto, g = etaGeo(E.sentido), s = parseFloat(r.value), q = etaPointAt(s, g);
+      E.alvo[k] = { s: s, lat: q.lat, lon: q.lon };
+      var h = r.parentNode.querySelector('.eta-point-h b');
+      if (h) h.textContent = 'km ' + etaKm(s);
+      etaSyncPins();
+      etaAtualizar();
+    });
+  }
+
   /* ------------------------------------------------------------ escolha da linha */
   function selectLinha(input) {
     var key = S.keyIndex[squash(input)];
@@ -820,6 +1163,7 @@
     S.tipoDia = null; S.hora = null; S.sentido = 0;
     S.error = null;
     S.signIdx = 0;
+    etaLoad(key);
     els.q.value = key;
     document.title = 'Linha ' + key + ' - Ônibus do Rio ao vivo';
     try { history.replaceState(null, '', '#' + encodeURIComponent(key)); } catch (e) { /* ignora */ }
@@ -923,6 +1267,8 @@
     els.theme.addEventListener('click', function () { applyTheme(S.theme === 'dark' ? 'light' : 'dark', true); });
     els.tabNow.addEventListener('click', function () { setTab('now'); });
     els.tabTrip.addEventListener('click', function () { setTab('trip'); });
+    if (els.tabEta) els.tabEta.addEventListener('click', function () { setTab('eta'); });
+    initEta();
 
     els.routes.addEventListener('click', function (e) {
       var b = e.target.closest('.chip');
