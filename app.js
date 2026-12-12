@@ -463,17 +463,41 @@
   }
 
   function renderChips() {
-    if (!S.linha) { els.routes.hidden = true; els.routes.innerHTML = ''; return; }
+    if (!S.linha) { els.routes.hidden = true; els.routes.innerHTML = ''; els.routes.dataset.k = ''; return; }
     els.routes.hidden = false;
     var c = { 0: 0, 1: 0 };
-    S.vehicles.forEach(function (v) { var d = dirIdx(v); if (d === 0 || d === 1) c[d]++; });;
-    els.routes.innerHTML = S.trechos.slice(0, 2).map(function (t, i) {
-      var n = c[i], nome = t.destino || ('Sentido ' + (i + 1));
-      return '<button class="chip dir-' + i + '" type="button" data-dir="' + i + '" aria-pressed="' + (!S.hidden[i]) + '"' +
-        (S.feed ? ' aria-label="' + esc(nome) + ', ' + n + (n === 1 ? ' carro' : ' carros') + '"' : '') + '>' +
-        '<i class="dot"></i><span class="chip-t">' + esc(nome) + '</span>' +
-        '<span class="chip-s">' + (S.feed ? n : '') + '</span></button>';
-    }).join('');
+    S.vehicles.forEach(function (v) { var d = dirIdx(v); if (d === 0 || d === 1) c[d]++; });
+    var nomes = S.trechos.slice(0, 2).map(function (t, i) { return t.destino || ('Sentido ' + (i + 1)); });
+    var k = S.linha + '|' + nomes.join('|');
+    if (els.routes.dataset.k !== k) {            // só reconstrói se a linha ou os nomes mudaram
+      els.routes.dataset.k = k;
+      els.routes.innerHTML = nomes.map(function (nome, i) {
+        return '<button class="chip dir-' + i + '" type="button" data-dir="' + i + '" title="' + esc(nome) + '">' +
+          '<i class="dot"></i><span class="chip-t"><span class="chip-m">' + esc(nome) + '</span></span>' +
+          '<span class="chip-s"></span></button>';
+      }).join('');
+    }
+    Array.prototype.forEach.call(els.routes.children, function (b, i) {   // o que muda a cada atualização
+      var n = c[i];
+      b.setAttribute('aria-pressed', String(!S.hidden[i]));
+      if (S.feed) b.setAttribute('aria-label', nomes[i] + ', ' + n + (n === 1 ? ' carro' : ' carros'));
+      else b.removeAttribute('aria-label');
+      b.querySelector('.chip-s').textContent = S.feed ? n : '';
+    });
+    ajustarChips();
+  }
+  
+  function ajustarChips() {                       // desliza só o nome que não cabe
+    Array.prototype.forEach.call(els.routes.querySelectorAll('.chip-t'), function (t) {
+      var dif = t.clientWidth - t.firstChild.offsetWidth;   // negativo = sobra texto
+      if (dif < -1) {
+        t.style.setProperty('--d', dif + 'px');
+        t.style.setProperty('--t', Math.round(4 + (-dif) / 18) + 's');
+        t.classList.add('roda');
+      } else {
+        t.classList.remove('roda');
+      }
+    });
   }
 
   var ERRORS = {
@@ -1269,6 +1293,9 @@
     els.tabTrip.addEventListener('click', function () { setTab('trip'); });
     if (els.tabEta) els.tabEta.addEventListener('click', function () { setTab('eta'); });
     initEta();
+
+    window.addEventListener('resize', ajustarChips);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarChips);
 
     els.routes.addEventListener('click', function (e) {
       var b = e.target.closest('.chip');

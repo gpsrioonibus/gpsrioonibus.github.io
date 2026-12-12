@@ -205,9 +205,9 @@ html[data-theme="dark"] .leaflet-control-attribution { background: rgba(15, 21, 
 }
 
 /* sentidos (legenda e filtro) */
-.routes { display: flex; gap: 8px; padding: 12px 16px 4px; }
+.routes { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 4px; }
 .chip {
-  flex: 1; min-width: 0;
+  flex: none; min-width: 0;
   display: flex; align-items: center; gap: 9px;
   min-height: 44px; padding: 0 10px 0 12px; margin: 0;
   background: var(--surface);
@@ -223,8 +223,18 @@ html[data-theme="dark"] .leaflet-control-attribution { background: rgba(15, 21, 
 }
 .chip[aria-pressed="false"] { opacity: .55; }
 .chip[aria-pressed="false"] .dot { background: transparent; }
-.chip[aria-pressed="false"] .chip-t { text-decoration: line-through; }
-.chip-t { flex: 1; min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip[aria-pressed="false"] .chip-m { text-decoration: line-through; }
+.chip-t { flex: 1; min-width: 0; font-weight: 650; overflow: hidden; white-space: nowrap; }
+.chip-m { display: inline-block; }
+.chip-t.roda .chip-m { animation: chip-desliza var(--t, 8s) ease-in-out infinite alternate; }
+@keyframes chip-desliza {
+  0%, 15%   { transform: translateX(0); }
+  85%, 100% { transform: translateX(var(--d)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chip-t.roda { text-overflow: ellipsis; }
+  .chip-t.roda .chip-m { animation: none; }
+}
 .chip-s {
   flex: none; min-width: 24px; padding: 1px 7px;
   background: var(--bg); border-radius: 10px;
