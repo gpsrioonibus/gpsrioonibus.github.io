@@ -709,7 +709,8 @@
     S.tab = name;
     var now = name === 'now', trip = name === 'trip', eta = name === 'eta';
     els.tabNow.setAttribute('aria-selected', now);
-    els.tabTrip.setAttribute('aria-selected', trip);
+    // els.tabTrip.setAttribute('aria-selected', trip);
+    if (els.tabTrip) els.tabTrip.setAttribute('aria-selected', String(tab === 'trip'));
     if (els.tabEta) els.tabEta.setAttribute('aria-selected', eta);
     els.panelNow.hidden = !(S.linha && now);
     els.panelTrip.hidden = !(S.linha && trip);
@@ -1004,6 +1005,7 @@
       '<button type="button" class="eta-btn" data-limpar="' + chave + '">Remover</button></div></div>';
   }
 
+  //Função mantida para preservar histórico de funcionalidades, no entanto foi retirada dos pontos onde era chamada
   function etaAvisoDados(n_min, semDado) {
     if (semDado > 0) return '<p class="fine">Parte desse trecho quase não tem histórico neste horário; a estimativa é menos segura.</p>';
     if (n_min < 30) return '<p class="fine">Poucas observações neste horário; a estimativa é menos segura.</p>';
@@ -1024,7 +1026,7 @@
             '<span class="veh-meta">' + etaMin(it.r.eta_s) + (f ? '<small>' + f + '</small>' : '') + '</span></button></li>';
         }).join('') + '</ul>';
         var pior = l.itens.reduce(function (a, it) { return { n: Math.min(a.n, it.r.n_min), s: a.s + it.r.trechos_sem_dado }; }, { n: 1e9, s: 0 });
-        html += etaAvisoDados(pior.n, pior.s);
+        //html += etaAvisoDados(pior.n, pior.s);
       } else if (S.feed && !S.vehicles.length) {
         html += '<p class="fine">Nenhum carro da linha no feed agora.</p>';
       } else if (S.feed) {
@@ -1047,7 +1049,7 @@
     var max = Math.max.apply(null, tempos);
     return '<div class="eta-card"><div class="eta-big">' + etaMin(r.eta_s) + '</div>' +
       (f ? '<p>Em 8 de cada 10 viagens, leva ' + f + '.</p>' : '') +
-      '<p class="fine">' + etaKm(hi - lo) + ' km, ' + esc(etaCond(ctx)) + '.</p>' + etaAvisoDados(r.n_min, r.trechos_sem_dado) + '</div>' +
+      '<p class="fine">' + etaKm(hi - lo) + ' km, ' + esc(etaCond(ctx)) + '.</p>' + '</div>' +
       '<h3 class="eta-h3">Por horário (' + esc(E.ind.tipos_dia[ctx.tipo] || ctx.tipo) + ')</h3><ul class="eta-faixas">' +
       tempos.map(function (t, k) {
         return '<li' + (k === ctx.faixa ? ' class="now"' : '') + '><span>' + esc(String(E.ind.faixas[k]).replace('-', ' às ')) + '</span>' +
@@ -1287,12 +1289,20 @@
   }
 
   /* ---------------------------------------------------------------- eventos */
+  // function initEvents() {
+  //   els.theme.addEventListener('click', function () { applyTheme(S.theme === 'dark' ? 'light' : 'dark', true); });
+  //   els.tabNow.addEventListener('click', function () { setTab('now'); });
+  //   els.tabTrip.addEventListener('click', function () { setTab('trip'); });
+  //   if (els.tabEta) els.tabEta.addEventListener('click', function () { setTab('eta'); });
+  //   initEta();
+
   function initEvents() {
     els.theme.addEventListener('click', function () { applyTheme(S.theme === 'dark' ? 'light' : 'dark', true); });
     els.tabNow.addEventListener('click', function () { setTab('now'); });
-    els.tabTrip.addEventListener('click', function () { setTab('trip'); });
+    if (els.tabTrip) els.tabTrip.addEventListener('click', function () { setTab('trip'); });
     if (els.tabEta) els.tabEta.addEventListener('click', function () { setTab('eta'); });
     initEta();
+
 
     window.addEventListener('resize', ajustarChips);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarChips);
